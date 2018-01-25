@@ -1,79 +1,86 @@
 # Rubex mini proposal v0.2
 
-This is a feature list for Rubex v0.2.
+This is a feature list for Rubex v0.2. Priority of the task is marked next to it.
 
-Particulars:
 <!-- markdown-toc start - Don't edit this section. Run M-x markdown-toc-refresh-toc -->
 **Table of Contents**
 
-- [Rubex mini proposal](#rubex-mini-proposal)
+- [Rubex mini proposal v0.2](#rubex-mini-proposal-v02)
     - [-](#-)
-    - [Ability to run functions without the GIL](#ability-to-run-functions-without-the-gil)
-    - [Support tracebacks and giving precise information about wrong runtime code.](#support-tracebacks-and-giving-precise-information-about-wrong-runtime-code)
-    - [Make Rubex aware of certain Ruby primitive data types like string, hash and array](#make-rubex-aware-of-certain-ruby-primitive-data-types-like-string-hash-and-array)
-    - [Support expressions containing assign statements.](#support-expressions-containing-assign-statements)
-    - [Find a way to integrate with Rails/sinatra/hanami](#find-a-way-to-integrate-with-railssinatrahanami)
-    - [Support require statements for Ruby code](#support-require-statements-for-ruby-code)
-    - [Support Ruby modules](#support-ruby-modules)
-    - [Support :: operator for separating constants](#support--operator-for-separating-constants)
-    - [Support for nesting modules and classes within each other](#support-for-nesting-modules-and-classes-within-each-other)
-    - [Creating C APIs for Ruby gems](#creating-c-apis-for-ruby-gems)
     - [GPU interfacing](#gpu-interfacing)
+    - [Support :: operator for separating constants](#support--operator-for-separating-constants)
+    - [Support require statements for Ruby code](#support-require-statements-for-ruby-code)
+    - [Support writing as a ruby script and not enclosed inside methods only](#support-writing-as-a-ruby-script-and-not-enclosed-inside-methods-only)
 
 <!-- markdown-toc end -->
 
+### Ability to release the GIL
 
-### Defining instance and class variables
+The GIL inhibits true multi-threading in Ruby. Rubex can be used as a medium for easily releasing the GIL and creating native threads.
 
-### Ability to run functions without the GIL
+The GIL releasing interface of Rubex will have two ways of interaction:
+* Have a block named `no_gil` that will contain code that should be executed without the GIL.
+* Have C functions that will be tagged with `no_gil` and will run like that when invoked.
 
-### Support tracebacks and giving precise information about wrong runtime code.
+The second approach is very simple since it mainly involves making some modifications to the C function 
 
-### Make Rubex aware of certain Ruby primitive data types like string, hash and array
+### GPU interfacing
 
-One of the problems that exist with C extensions is that method calls to Ruby-land are extremely expensive. Thus, if Rubex is made aware that a particular Ruby object is of a specific type (like a String, Array or Hash), then certain methods called on that object can be directly optimized by Rubex by directly using optimizations from the CRuby C API, instead of going through a Ruby method call.
+Allow rubex programs to interface with GPUs using native CUDA APIs. This is the first priority for release v0.2. All functionality required
+for this should be implemented before this part is implemented.
 
-For example, if a statement like `a.size` is encountered, and `a` is a string, Rubex can directly translate this code to `RSTRING_LEN(a)` instead of `rb_funcall(a, rb_intern("size"), 0, NULL)`. The former is much faster the latter.
+Similar to native CUDA kernel support in Julia, we should have support in Ruby.
 
-The string class in Ruby will be represented in Rubex with the `string` data type, Hash with `hash` and Array with `array`. Code using these will look like this:
+Since it is tough to augment the Ruby VM to support this, it can be done in an easier way using Rubex and RbCUDA. For example, a sample Rubex method that would compile to a native CUDA kernel can be defined
+with cudadef and written like this:
+``` ruby
+require 'rbcuda_native'
+require 'rbcuda'
 
-```
-class RubyTypes
-  def these_types(string str, array arr, hash h)
-    str[4] = "a"
-    arr.append(44)
+include RbCUDA::Driver
 
-    print str
-    print arr
-
-    print hash["fff"]
-    hash["fff"] = 565
-    print hash["fff"]
-
-    return hash
-  end
+cdef kernel_vadd(a, b, c)
+    i = threadIdx().x
+    c[i] = a[i] + b[i]
+    return
 end
+
+# generate some data
+len = 512
+a = rand(len).to_i
+b = rand(len).to_i
+
+# allocate & upload to the GPU
+d_a = GPU_Array.new(a)
+d_b = GPU_Array.new(b)
+d_c = GPU_Array.new(d_a)
+
+# execute and fetch results. compile error is driver is not present.
+kernel_vadd<<<cuda(1,len)>>>(d_a, d_b, d_c)
+c = d_c.to_cpu_array
 ```
 
-### Support expressions containing assign statements.
-
-Something on the lines of:
-```
-if (a = 3) || (b == c)
-
-end
-```
-
-### Find a way to integrate with Rails/sinatra/hanami
-
-### Support require statements for Ruby code
-
-### Support Ruby modules
+The v0.2 release will have things that are necessary for making GPU interfacing as streamlined as possible. Following are the language features that are required for this purpose:
+* Support for require
+* Support for constant scoping with ::
+* Support for method calling-like syntax for Ruby constants.
+* Ability to require other rubex files and 'loading' those functions into this file.
+* Ability to call any function just like a simple script and not necessarily enclose inside functions.
 
 ### Support :: operator for separating constants
 
-### Support for nesting modules and classes within each other
+### Support require statements for Ruby code
 
-### Creating C APIs for Ruby gems
+Sample code:
+``` ruby
+require 'nokogiri'
 
-### GPU interfacing
+def use_nokogiri
+  n = Nokogiri::HTML(open("index.html"))
+  puts(page.class)
+end
+```
+
+### Support writing as a ruby script and not enclosed inside methods only
+
+
